@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Settings — StockScan</title>
+  <meta name="theme-color" content="#0f172a">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="app-header">
+  <a href="owner.html" class="logo">
+    <div class="logo-icon">📦</div>
+    <span class="logo-text" data-store-name>StockScan</span>
+  </a>
+  <div class="header-actions">
+    <a href="owner.html" class="btn btn-ghost btn-sm">← Dashboard</a>
+  </div>
+</header>
+
+<main class="main" id="settings-main" style="display:none;">
+
+  <h1 style="margin-bottom:1.5rem;">⚙️ Settings</h1>
+
+  <!-- Store / General -->
+  <div class="card section">
+    <div class="card-header"><div class="card-title">🏪 Store</div></div>
+
+    <div class="form-group">
+      <label class="form-label">Store Name</label>
+      <input type="text" class="form-input" id="store-name" placeholder="StockScan">
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Low Stock Threshold</label>
+      <input type="number" class="form-input" id="low-threshold" min="0" placeholder="5">
+      <small>Items at or below this quantity trigger low-stock alerts.</small>
+    </div>
+
+    <button class="btn btn-primary btn-full" id="save-store-btn">Save Store Settings</button>
+  </div>
+
+  <!-- Color Theme -->
+  <div class="card section">
+    <div class="card-header"><div class="card-title">🎨 Color Theme</div></div>
+
+    <div class="theme-grid" id="theme-grid"></div>
+
+    <div id="custom-color-row" style="display:none;margin-top:1rem;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div class="form-group">
+          <label class="form-label">Primary Color</label>
+          <div class="flex gap-sm items-center">
+            <input type="color" id="custom-primary" value="#6366f1" style="width:48px;height:36px;border:none;background:none;cursor:pointer;padding:0;">
+            <input type="text" class="form-input" id="custom-primary-hex" placeholder="#6366f1" style="font-family:var(--font-mono);">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Accent Color</label>
+          <div class="flex gap-sm items-center">
+            <input type="color" id="custom-accent" value="#f59e0b" style="width:48px;height:36px;border:none;background:none;cursor:pointer;padding:0;">
+            <input type="text" class="form-input" id="custom-accent-hex" placeholder="#f59e0b" style="font-family:var(--font-mono);">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-full mt-md" id="save-theme-btn">Apply Theme</button>
+  </div>
+
+  <!-- Email Notifications -->
+  <div class="card section">
+    <div class="card-header">
+      <div class="card-title">📧 Email Notifications</div>
+      <span class="badge badge-warning">Setup Required</span>
+    </div>
+
+    <div style="background:var(--bg);border-radius:8px;padding:0.85rem;margin-bottom:1rem;border-left:3px solid var(--accent);">
+      <div style="font-size:0.82rem;font-weight:700;color:var(--accent);margin-bottom:0.4rem;">EmailJS Setup</div>
+      <div style="font-size:0.8rem;color:var(--text-muted);line-height:1.6;">
+        1. Create a free account at <strong style="color:var(--text)">emailjs.com</strong><br>
+        2. Add an Email Service (e.g. Gmail) → copy the <strong style="color:var(--text)">Service ID</strong><br>
+        3. Create an Email Template with variables:<br>
+        &nbsp;&nbsp;<code class="mono">{{to_email}} {{item_name}} {{barcode}} {{quantity}} {{timestamp}} {{store_name}}</code><br>
+        &nbsp;&nbsp;Copy the <strong style="color:var(--text)">Template ID</strong><br>
+        4. Go to Account → Public Key → copy your <strong style="color:var(--text)">Public Key</strong><br>
+        5. Enter all three below and enter your notification email.
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Notification Email</label>
+      <input type="email" class="form-input" id="notif-email" placeholder="you@example.com">
+    </div>
+    <div class="form-group">
+      <label class="form-label">EmailJS Public Key</label>
+      <input type="text" class="form-input mono" id="emailjs-pubkey" placeholder="your_public_key_here" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label class="form-label">EmailJS Service ID</label>
+      <input type="text" class="form-input mono" id="emailjs-service" placeholder="service_xxxxxxx">
+    </div>
+    <div class="form-group">
+      <label class="form-label">EmailJS Template ID</label>
+      <input type="text" class="form-input mono" id="emailjs-template" placeholder="template_xxxxxxx">
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+      <button class="btn btn-primary" id="save-email-btn">Save</button>
+      <button class="btn btn-ghost" id="test-email-btn">Send Test Email</button>
+    </div>
+  </div>
+
+  <!-- PIN Change -->
+  <div class="card section">
+    <div class="card-header"><div class="card-title">🔑 Change PIN</div></div>
+    <p style="font-size:0.84rem;margin-bottom:1rem;">Your PIN must be exactly 6 digits.</p>
+
+    <div class="form-group">
+      <label class="form-label">Current PIN</label>
+      <input type="password" class="form-input" id="current-pin" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="current-password">
+    </div>
+    <div class="form-group">
+      <label class="form-label">New PIN</label>
+      <input type="password" class="form-input" id="new-pin" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="new-password">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Confirm New PIN</label>
+      <input type="password" class="form-input" id="confirm-pin" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="new-password">
+    </div>
+
+    <button class="btn btn-primary btn-full" id="change-pin-btn">Update PIN</button>
+  </div>
+
+  <!-- Data management -->
+  <div class="card section">
+    <div class="card-header"><div class="card-title">🗄️ Data</div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+      <button class="btn btn-ghost" id="export-btn">📥 Export JSON</button>
+      <button class="btn btn-danger" id="reset-btn">🗑 Reset All Data</button>
+    </div>
+  </div>
+
+</main>
+
+<div id="auth-gate" style="display:flex;align-items:center;justify-content:center;min-height:60vh;">
+  <div style="text-align:center;color:var(--text-muted);">🔐 Checking access…</div>
+</div>
+
+<div id="toast-container" aria-live="polite"></div>
+
+<script src="js/store.js"></script>
+<script src="js/theme.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/email.js"></script>
+<script>
+(function() {
+  const settings = Store.getSettings();
+  Theme.apply(settings);
+
+  // Auth
+  async function checkAuth() {
+    const authTime = parseInt(sessionStorage.getItem('owner_auth') || '0');
+    if (Date.now() - authTime < 30 * 60 * 1000) {
+      grantAccess();
+    } else {
+      const ok = await UI.promptPin();
+      if (ok) {
+        sessionStorage.setItem('owner_auth', Date.now());
+        grantAccess();
+      } else {
+        window.location.href = 'owner.html';
+      }
+    }
+  }
+
+  function grantAccess() {
+    document.getElementById('auth-gate').style.display = 'none';
+    document.getElementById('settings-main').style.display = 'block';
+    loadSettings();
+  }
+
+  function loadSettings() {
+    const s = Store.getSettings();
+    document.getElementById('store-name').value = s.storeName || '';
+    document.getElementById('low-threshold').value = s.lowStockThreshold || 5;
+    document.getElementById('notif-email').value = s.notificationEmail || '';
+    document.getElementById('emailjs-pubkey').value = s.emailPublicKey || '';
+    document.getElementById('emailjs-service').value = s.emailServiceId || '';
+    document.getElementById('emailjs-template').value = s.emailTemplateId || '';
+
+    renderThemeGrid(s.theme);
+
+    const customRow = document.getElementById('custom-color-row');
+    if (s.theme === 'custom') customRow.style.display = 'block';
+    document.getElementById('custom-primary').value = s.customPrimary || '#6366f1';
+    document.getElementById('custom-primary-hex').value = s.customPrimary || '#6366f1';
+    document.getElementById('custom-accent').value = s.customAccent || '#f59e0b';
+    document.getElementById('custom-accent-hex').value = s.customAccent || '#f59e0b';
+  }
+
+  // ---- Theme picker ----
+  const themeColors = {
+    slate: ['#6366f1', '#f59e0b', '#0f172a'],
+    forest: ['#22c55e', '#84cc16', '#0d1f13'],
+    ocean: ['#38bdf8', '#0ea5e9', '#0c1a2e'],
+    ember: ['#f97316', '#fbbf24', '#1a0a00'],
+    light: ['#6366f1', '#f59e0b', '#f8fafc'],
+    custom: ['#888', '#bbb', '#222'],
+  };
+
+  let selectedTheme = settings.theme || 'slate';
+
+  function renderThemeGrid(current) {
+    const grid = document.getElementById('theme-grid');
+    const themes = Theme.getThemeList();
+    grid.innerHTML = themes.map(t => {
+      const cols = themeColors[t.key] || ['#888','#888','#888'];
+      return `
+        <button class="theme-swatch ${current === t.key ? 'selected' : ''}" data-theme="${t.key}" aria-pressed="${current === t.key}">
+          <div class="swatch-dots">
+            <div class="swatch-dot" style="background:${cols[2]};border:1px solid rgba(255,255,255,0.15)"></div>
+            <div class="swatch-dot" style="background:${cols[0]}"></div>
+            <div class="swatch-dot" style="background:${cols[1]}"></div>
+          </div>
+          <span>${t.name}</span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.theme-swatch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedTheme = btn.dataset.theme;
+        grid.querySelectorAll('.theme-swatch').forEach(b => { b.classList.remove('selected'); b.removeAttribute('aria-pressed'); });
+        btn.classList.add('selected');
+        btn.setAttribute('aria-pressed', 'true');
+        document.getElementById('custom-color-row').style.display = selectedTheme === 'custom' ? 'block' : 'none';
+      });
+    });
+  }
+
+  // Sync color pickers ↔ hex inputs
+  document.getElementById('custom-primary').addEventListener('input', e => {
+    document.getElementById('custom-primary-hex').value = e.target.value;
+  });
+  document.getElementById('custom-accent').addEventListener('input', e => {
+    document.getElementById('custom-accent-hex').value = e.target.value;
+  });
+  document.getElementById('custom-primary-hex').addEventListener('input', e => {
+    if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) document.getElementById('custom-primary').value = e.target.value;
+  });
+  document.getElementById('custom-accent-hex').addEventListener('input', e => {
+    if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) document.getElementById('custom-accent').value = e.target.value;
+  });
+
+  // Save theme
+  document.getElementById('save-theme-btn').addEventListener('click', () => {
+    const s = Store.getSettings();
+    s.theme = selectedTheme;
+    if (selectedTheme === 'custom') {
+      s.customPrimary = document.getElementById('custom-primary').value;
+      s.customAccent = document.getElementById('custom-accent').value;
+    }
+    Store.saveSettings(s);
+    Theme.apply(s);
+    UI.toast('success', 'Theme applied', '');
+  });
+
+  // Save store settings
+  document.getElementById('save-store-btn').addEventListener('click', () => {
+    const s = Store.getSettings();
+    s.storeName = document.getElementById('store-name').value.trim() || 'StockScan';
+    s.lowStockThreshold = parseInt(document.getElementById('low-threshold').value) || 5;
+    Store.saveSettings(s);
+    Theme.apply(s);
+    document.title = `Settings — ${s.storeName}`;
+    UI.toast('success', 'Store settings saved', '');
+  });
+
+  // Save email settings
+  document.getElementById('save-email-btn').addEventListener('click', () => {
+    const s = Store.getSettings();
+    s.notificationEmail = document.getElementById('notif-email').value.trim();
+    s.emailPublicKey = document.getElementById('emailjs-pubkey').value.trim();
+    s.emailServiceId = document.getElementById('emailjs-service').value.trim();
+    s.emailTemplateId = document.getElementById('emailjs-template').value.trim();
+    Store.saveSettings(s);
+    UI.toast('success', 'Email settings saved', '');
+  });
+
+  // Test email
+  document.getElementById('test-email-btn').addEventListener('click', async () => {
+    const s = Store.getSettings();
+    if (!s.notificationEmail || !s.emailServiceId || !s.emailTemplateId || !s.emailPublicKey) {
+      UI.toast('warning', 'Incomplete config', 'Fill in all email fields and save first.');
+      return;
+    }
+    Email.init(s.emailPublicKey);
+    const btn = document.getElementById('test-email-btn');
+    btn.textContent = 'Sending…';
+    btn.disabled = true;
+    const result = await Email.sendCheckoutNotification({
+      itemName: 'Test Item',
+      barcode: 'TEST-001',
+      quantity: 1,
+      timestamp: Date.now(),
+      storeName: s.storeName,
+      toEmail: s.notificationEmail,
+      serviceId: s.emailServiceId,
+      templateId: s.emailTemplateId,
+    });
+    btn.textContent = 'Send Test Email';
+    btn.disabled = false;
+    if (result.sent) UI.toast('success', 'Test email sent!', `Check ${s.notificationEmail}`);
+    else UI.toast('error', 'Email failed', result.reason || 'Check your EmailJS config.');
+  });
+
+  // Change PIN
+  document.getElementById('change-pin-btn').addEventListener('click', () => {
+    const current = document.getElementById('current-pin').value;
+    const next = document.getElementById('new-pin').value;
+    const confirm = document.getElementById('confirm-pin').value;
+
+    if (!Store.verifyPin(current)) {
+      UI.toast('error', 'Wrong PIN', 'Your current PIN is incorrect.');
+      return;
+    }
+    if (!/^\d{6}$/.test(next)) {
+      UI.toast('warning', 'Invalid PIN', 'New PIN must be exactly 6 digits.');
+      return;
+    }
+    if (next !== confirm) {
+      UI.toast('warning', 'PINs don\'t match', 'New PIN and confirmation must match.');
+      return;
+    }
+    Store.updatePin(next);
+    document.getElementById('current-pin').value = '';
+    document.getElementById('new-pin').value = '';
+    document.getElementById('confirm-pin').value = '';
+    UI.toast('success', 'PIN updated', 'Your new PIN is active.');
+  });
+
+  // Export
+  document.getElementById('export-btn').addEventListener('click', () => {
+    const data = {
+      exportedAt: new Date().toISOString(),
+      inventory: Store.getInventory(),
+      transactions: Store.getTransactions(),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `stockscan-export-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    UI.toast('success', 'Exported', 'Check your downloads folder.');
+  });
+
+  // Reset
+  document.getElementById('reset-btn').addEventListener('click', async () => {
+    const ok = await UI.confirm({
+      title: 'Reset all data?',
+      message: 'This will permanently delete all inventory, transactions, and settings. This cannot be undone.',
+      confirmLabel: 'Reset Everything',
+      danger: true,
+    });
+    if (!ok) return;
+    ['inv_items','inv_txns','inv_settings','inv_sessions'].forEach(k => localStorage.removeItem(k));
+    UI.toast('success', 'Data reset', 'Reloading…');
+    setTimeout(() => window.location.href = 'index.html', 1500);
+  });
+
+  // Update store name in header
+  const sName = settings.storeName;
+  if (sName) {
+    document.title = `Settings — ${sName}`;
+    document.querySelectorAll('[data-store-name]').forEach(el => el.textContent = sName);
+  }
+
+  checkAuth();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>StockScan</title>
+  <meta name="description" content="Inventory management with barcode scanning">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <!-- html5-qrcode from CDN -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- EmailJS from CDN -->
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+</head>
+<body>
+
+<header class="app-header">
+  <a href="index.html" class="logo" aria-label="StockScan home">
+    <div class="logo-icon">📦</div>
+    <span class="logo-text" data-store-name>StockScan</span>
+  </a>
+  <div class="header-actions">
+    <button class="btn btn-ghost btn-sm" id="owner-btn">Owner's Page</button>
+  </div>
+</header>
+
+<main class="main">
+
+  <!-- Mode selector -->
+  <div class="mode-tabs" role="tablist">
+    <button class="mode-tab active" role="tab" aria-selected="true" data-mode="checkout" id="tab-checkout">
+      📤 Check Out
+    </button>
+    <button class="mode-tab" role="tab" aria-selected="false" data-mode="restock" id="tab-restock">
+      📥 Add / Restock
+    </button>
+  </div>
+
+  <!-- Scanner card -->
+  <div class="card section" id="scanner-card">
+    <div class="card-header">
+      <span class="card-title">Scan Item</span>
+      <button class="btn btn-ghost btn-sm" id="toggle-scanner-btn">📷 Start Camera</button>
+    </div>
+
+    <!-- Camera scanner -->
+    <div id="reader-container" style="display:none;">
+      <div id="reader"></div>
+      <div class="scan-overlay">
+        <div class="scan-frame">
+          <div class="scan-line"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Camera status message -->
+    <div id="camera-status" style="display:none;text-align:center;padding:1rem;font-size:0.85rem;color:var(--text-muted);"></div>
+
+    <!-- Manual fallback -->
+    <div class="mt-md">
+      <label class="form-label">Or enter barcode / QR value manually</label>
+      <div class="flex gap-sm">
+        <input type="text" class="form-input" id="manual-barcode" placeholder="Type or paste code…" autocomplete="off">
+        <button class="btn btn-primary" id="manual-submit-btn">Go</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result panel (hidden until scan) -->
+  <div id="result-panel" style="display:none;"></div>
+
+</main>
+
+<!-- Toast container -->
+<div id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+<script src="js/store.js"></script>
+<script src="js/theme.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/email.js"></script>
+<script>
+// =====================================================================
+// index.js — Scanner home page logic
+// =====================================================================
+(function() {
+  // Init
+  const settings = Store.getSettings();
+  Theme.apply(settings);
+  Store.initSession();
+  Email.init(settings.emailPublicKey);
+
+  let currentMode = 'checkout';
+  let scanner = null;
+  let scannerRunning = false;
+
+  // ---- Mode tabs ----
+  document.querySelectorAll('.mode-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.mode-tab').forEach(t => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+      });
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
+      currentMode = tab.dataset.mode;
+      document.getElementById('result-panel').style.display = 'none';
+      document.getElementById('result-panel').innerHTML = '';
+    });
+  });
+
+  // ---- Owner's Page ----
+  document.getElementById('owner-btn').addEventListener('click', async () => {
+    const ok = await UI.promptPin();
+    if (ok) {
+      // Store session approval for 30 min
+      sessionStorage.setItem('owner_auth', Date.now());
+      window.location.href = 'owner.html';
+    }
+  });
+
+  // ---- Scanner ----
+  const toggleBtn = document.getElementById('toggle-scanner-btn');
+  const readerContainer = document.getElementById('reader-container');
+  const cameraStatus = document.getElementById('camera-status');
+
+  toggleBtn.addEventListener('click', () => {
+    if (scannerRunning) stopScanner();
+    else startScanner();
+  });
+
+  function startScanner() {
+    readerContainer.style.display = 'block';
+    cameraStatus.style.display = 'none';
+    toggleBtn.textContent = '⏹ Stop Camera';
+
+    if (!scanner) {
+      scanner = new Html5Qrcode('reader');
+    }
+
+    Html5Qrcode.getCameras().then(cameras => {
+      if (!cameras || cameras.length === 0) {
+        showCameraError('No camera found on this device.');
+        return;
+      }
+      // Prefer back camera on mobile
+      const cam = cameras.find(c => /back|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
+
+      scanner.start(
+        { facingMode: 'environment' },
+        { fps: 12, qrbox: { width: 240, height: 240 }, aspectRatio: 1.333 },
+        onScanSuccess,
+        () => {} // ignore per-frame errors
+      ).then(() => {
+        scannerRunning = true;
+      }).catch(err => {
+        showCameraError(getCameraErrorMsg(err));
+      });
+    }).catch(err => {
+      showCameraError(getCameraErrorMsg(err));
+    });
+  }
+
+  function stopScanner() {
+    if (scanner && scannerRunning) {
+      scanner.stop().catch(() => {});
+      scannerRunning = false;
+    }
+    readerContainer.style.display = 'none';
+    cameraStatus.style.display = 'none';
+    toggleBtn.textContent = '📷 Start Camera';
+  }
+
+  function showCameraError(msg) {
+    readerContainer.style.display = 'none';
+    cameraStatus.style.display = 'block';
+    cameraStatus.innerHTML = `⚠️ ${msg}<br><small>Use manual entry below.</small>`;
+    scannerRunning = false;
+    toggleBtn.textContent = '📷 Start Camera';
+  }
+
+  function getCameraErrorMsg(err) {
+    const s = String(err).toLowerCase();
+    if (s.includes('permission') || s.includes('denied')) return 'Camera access denied. Please allow camera permissions in your browser settings.';
+    if (s.includes('notfound') || s.includes('devicenotfound')) return 'No camera found.';
+    if (s.includes('secure') || s.includes('https')) return 'Camera requires HTTPS. Make sure you\'re using https://.';
+    return 'Could not start camera. ' + err;
+  }
+
+  let lastScanned = '';
+  let lastScannedAt = 0;
+
+  function onScanSuccess(decodedText) {
+    const now = Date.now();
+    // Debounce repeated scans
+    if (decodedText === lastScanned && now - lastScannedAt < 3000) return;
+    lastScanned = decodedText;
+    lastScannedAt = now;
+
+    // Flash feedback
+    readerContainer.style.boxShadow = '0 0 0 3px var(--success)';
+    setTimeout(() => { readerContainer.style.boxShadow = ''; }, 600);
+
+    handleCode(decodedText.trim());
+  }
+
+  // Manual entry
+  document.getElementById('manual-submit-btn').addEventListener('click', () => {
+    const val = document.getElementById('manual-barcode').value.trim();
+    if (!val) { UI.toast('warning', 'Enter a code', ''); return; }
+    handleCode(val);
+  });
+  document.getElementById('manual-barcode').addEventListener('keydown', e => {
+    if (e.key === 'Enter') document.getElementById('manual-submit-btn').click();
+  });
+
+  // ---- Handle scanned/entered code ----
+  function handleCode(barcode) {
+    const item = Store.findItem(barcode);
+    const panel = document.getElementById('result-panel');
+    panel.style.display = 'block';
+
+    if (currentMode === 'checkout') {
+      renderCheckoutPanel(barcode, item, panel);
+    } else {
+      renderRestockPanel(barcode, item, panel);
+    }
+  }
+
+  // ---- CHECK OUT panel ----
+  function renderCheckoutPanel(barcode, item, panel) {
+    if (!item) {
+      panel.innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">❓ Unknown Item</span>
+          </div>
+          <p class="text-muted" style="font-size:0.88rem;margin-bottom:1rem;">
+            No item found for <code class="mono">${escHtml(barcode)}</code>.<br>
+            Switch to <strong>Add / Restock</strong> to add it.
+          </p>
+          <button class="btn btn-ghost btn-sm" onclick="switchToRestock('${escHtml(barcode)}')">Switch to Add / Restock →</button>
+        </div>
+      `;
+      return;
+    }
+
+    const stockColor = item.quantity === 0 ? 'var(--danger)' : item.quantity <= 5 ? 'var(--warning)' : 'var(--success)';
+
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">${escHtml(item.name)}</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">${escHtml(barcode)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:1.4rem;font-weight:700;color:${stockColor}">${item.quantity}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);">IN STOCK</div>
+          </div>
+        </div>
+
+        ${item.category ? `<div style="margin-bottom:0.75rem;"><span class="badge badge-muted">${escHtml(item.category)}</span></div>` : ''}
+        ${item.price ? `<div style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.75rem;">Price: <strong style="color:var(--text)">$${Number(item.price).toFixed(2)}</strong></div>` : ''}
+
+        ${item.quantity === 0 ? `<div class="badge badge-danger" style="display:inline-flex;margin-bottom:1rem;">OUT OF STOCK</div>` : ''}
+
+        <div class="form-group">
+          <label class="form-label">Quantity to check out</label>
+          <div class="flex gap-sm items-center">
+            <button class="btn btn-ghost btn-sm btn-icon" id="qty-dec">−</button>
+            <input type="number" class="form-input" id="checkout-qty" value="1" min="1" max="${item.quantity}" style="width:80px;text-align:center;">
+            <button class="btn btn-ghost btn-sm btn-icon" id="qty-inc">+</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Note (optional)</label>
+          <input type="text" class="form-input" id="checkout-note" placeholder="Who's checking this out?">
+        </div>
+
+        <button class="btn btn-primary btn-full btn-lg" id="confirm-checkout-btn" ${item.quantity === 0 ? 'disabled' : ''}>
+          📤 Confirm Check Out
+        </button>
+      </div>
+    `;
+
+    document.getElementById('qty-dec').onclick = () => {
+      const el = document.getElementById('checkout-qty');
+      el.value = Math.max(1, parseInt(el.value) - 1);
+    };
+    document.getElementById('qty-inc').onclick = () => {
+      const el = document.getElementById('checkout-qty');
+      el.value = Math.min(item.quantity, parseInt(el.value) + 1);
+    };
+
+    document.getElementById('confirm-checkout-btn').onclick = async () => {
+      const qty = parseInt(document.getElementById('checkout-qty').value);
+      const note = document.getElementById('checkout-note').value.trim();
+      if (!qty || qty < 1) { UI.toast('warning', 'Invalid quantity', ''); return; }
+
+      const result = Store.checkoutItem(barcode, qty);
+      if (!result.success) {
+        UI.toast('error', 'Check out failed', result.error);
+        return;
+      }
+
+      const txn = {
+        type: 'checkout',
+        barcode,
+        itemName: item.name,
+        quantity: qty,
+        note,
+        remainingStock: result.item.quantity,
+      };
+      Store.logTransaction(txn);
+
+      UI.toast('success', 'Checked out!', `${qty}× ${item.name} — ${result.item.quantity} remaining`);
+
+      // Send email notification
+      const s = Store.getSettings();
+      if (s.notificationEmail) {
+        Email.init(s.emailPublicKey);
+        const emailResult = await Email.sendCheckoutNotification({
+          itemName: item.name,
+          barcode,
+          quantity: qty,
+          timestamp: Date.now(),
+          storeName: s.storeName,
+          toEmail: s.notificationEmail,
+          serviceId: s.emailServiceId,
+          templateId: s.emailTemplateId,
+        });
+        if (!emailResult.sent && emailResult.reason !== 'not_configured') {
+          UI.toast('warning', 'Email not sent', emailResult.reason || 'Check EmailJS config in Settings.');
+        }
+      }
+
+      // Low stock warning
+      if (result.item.quantity === 0) {
+        UI.toast('error', 'Out of stock!', `${item.name} is now out of stock.`, 6000);
+      } else if (result.item.quantity <= (s.lowStockThreshold || 5)) {
+        UI.toast('warning', 'Low stock', `Only ${result.item.quantity} ${item.name} left.`, 5000);
+      }
+
+      // Clear panel
+      setTimeout(() => {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+        document.getElementById('manual-barcode').value = '';
+      }, 1500);
+    };
+  }
+
+  // ---- ADD / RESTOCK panel ----
+  function renderRestockPanel(barcode, item, panel) {
+    const isNew = !item;
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">${isNew ? '➕ New Item' : '📦 Update Item'}</span>
+          <span class="badge ${isNew ? 'badge-primary' : 'badge-success'}">${isNew ? 'NEW' : 'EXISTING'}</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Barcode / QR Value</label>
+          <input type="text" class="form-input mono" id="item-barcode" value="${escHtml(barcode)}" readonly style="opacity:0.7;">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Item Name *</label>
+          <input type="text" class="form-input" id="item-name" value="${escHtml(item?.name || '')}" placeholder="e.g. Blue Pen Pack" required>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+          <div class="form-group">
+            <label class="form-label">${isNew ? 'Initial Quantity' : 'Add Quantity'} *</label>
+            <input type="number" class="form-input" id="item-qty" value="${isNew ? '1' : '1'}" min="0" placeholder="0">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Price ($)</label>
+            <input type="number" class="form-input" id="item-price" value="${escHtml(item?.price || '')}" placeholder="0.00" step="0.01" min="0">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Category</label>
+          <input type="text" class="form-input" id="item-category" value="${escHtml(item?.category || '')}" placeholder="e.g. Office Supplies">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Supplier</label>
+          <input type="text" class="form-input" id="item-supplier" value="${escHtml(item?.supplier || '')}" placeholder="e.g. Staples">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Reorder Threshold</label>
+          <input type="number" class="form-input" id="item-threshold" value="${item?.reorderThreshold || ''}" placeholder="5" min="0">
+        </div>
+
+        ${!isNew ? `<div style="background:var(--bg);border-radius:6px;padding:0.75rem;margin-bottom:1rem;font-size:0.84rem;color:var(--text-muted);">
+          Current stock: <strong style="color:var(--text)">${item.quantity}</strong> — entering a quantity above will <em>add</em> to it.
+        </div>` : ''}
+
+        <button class="btn btn-primary btn-full btn-lg" id="save-item-btn">
+          ${isNew ? '➕ Add Item' : '📥 Save & Restock'}
+        </button>
+      </div>
+    `;
+
+    document.getElementById('save-item-btn').onclick = () => {
+      const name = document.getElementById('item-name').value.trim();
+      const qtyInput = parseInt(document.getElementById('item-qty').value) || 0;
+      const price = document.getElementById('item-price').value.trim();
+      const category = document.getElementById('item-category').value.trim();
+      const supplier = document.getElementById('item-supplier').value.trim();
+      const reorderThreshold = parseInt(document.getElementById('item-threshold').value) || 5;
+
+      if (!name) { UI.toast('warning', 'Name required', 'Please enter an item name.'); return; }
+
+      const currentQty = item?.quantity || 0;
+      const newQty = isNew ? qtyInput : currentQty + qtyInput;
+
+      const updatedItem = {
+        barcode,
+        name,
+        quantity: newQty,
+        price: price ? parseFloat(price) : null,
+        category,
+        supplier,
+        reorderThreshold,
+      };
+
+      Store.upsertItem(updatedItem);
+
+      Store.logTransaction({
+        type: isNew ? 'add' : 'restock',
+        barcode,
+        itemName: name,
+        quantity: qtyInput,
+        remainingStock: newQty,
+      });
+
+      UI.toast('success', isNew ? 'Item added!' : 'Restocked!', `${name}: ${newQty} in stock`);
+
+      setTimeout(() => {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+        document.getElementById('manual-barcode').value = '';
+      }, 1200);
+    };
+  }
+
+  // Helper exposed globally for inline onclick
+  window.switchToRestock = (barcode) => {
+    document.querySelector('[data-mode="restock"]').click();
+    document.getElementById('manual-barcode').value = barcode;
+    handleCode(barcode);
+  };
+
+  function escHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // Apply store name from settings
+  const sName = settings.storeName;
+  if (sName) {
+    document.title = sName;
+    document.querySelector('.logo-text').textContent = sName;
+  }
+})();
+</script>
+
+</body>
+</html>
